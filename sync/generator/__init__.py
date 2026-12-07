@@ -16,10 +16,6 @@ IGNORE_BEFORE_SAVING = os.getenv(
 )
 
 
-# Bounding box spread threshold (degrees) for indoor activity detection.
-# 0.002° ≈ 220m — treadmill GPS drift typically stays within this range.
-INDOOR_SPREAD_THRESHOLD = float(os.getenv("INDOOR_SPREAD_THRESHOLD", "0.002"))
-
 # Distance (degrees) to decide if a route is a loop (start ≈ end).
 _LOOP_CLOSE_THRESHOLD = 0.003  # ~330m
 
@@ -211,11 +207,15 @@ class Generator:
         INDOOR_SUBTYPES = {
             "treadmill",  # Garmin FIT sub_sport
             "indoor",  # generic indoor marker
+            "indoor_running",  # COROS treadmill (verified in real FIT files)
             "virtualrun",  # Strava / Keep indoor running
             "virtual_run",  # alternate form
         }
 
-        # Classify each activity as indoor or outdoor and cache decoded coords
+        # Classify each activity as indoor or outdoor and cache decoded coords.
+        # Only the FIT sub_sport decides: a missing or tiny polyline just means
+        # bad GPS, not a treadmill. Guessing here used to mislabel ~half of all
+        # outdoor runs and permanently erase their province from the map.
         classified = []  # (dict, is_indoor, decoded_coords_or_None)
         for a in activity_list:
             subtype = (a.get("subtype") or "").lower()
@@ -230,18 +230,6 @@ class Generator:
                         coords = None
                 except Exception:  # noqa: BLE001
                     coords = None
-
-            # Strategy 2: no GPS data but has distance → indoor
-            if not is_indoor and coords is None and a.get("distance", 0) > 100:
-                is_indoor = True
-
-            # Strategy 3: tiny GPS spread → noisy indoor GPS
-            if not is_indoor and coords and len(coords) >= 2:
-                lats = [c[0] for c in coords]
-                lngs = [c[1] for c in coords]
-                spread = max(max(lats) - min(lats), max(lngs) - min(lngs))
-                if spread < INDOOR_SPREAD_THRESHOLD:
-                    is_indoor = True
 
             classified.append((a, is_indoor, coords))
 
