@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Activity } from '../core/types';
-import { formatDistance } from '../core/hooks/useActivities';
+import { formatDistance, formatPlace } from '../core/hooks/useActivities';
 import { useLocale } from '../core/hooks/useLocale';
 
 interface CalendarWidgetProps {
@@ -175,7 +175,10 @@ export function CalendarWidget({
               onClick={() => onSelectActivity(activity)}
             >
               <span className="min-w-0 truncate">
-                {activity.start_date_local.slice(11, 16)} · {activity.name}
+                {activity.start_date_local.slice(11, 16)} ·{' '}
+                {activity.name ||
+                  formatPlace(activity.location_country) ||
+                  (zh ? '跑步' : 'Run')}
               </span>
               <span className="shrink-0 font-mono">
                 {(activity.distance / 1000).toFixed(1)} km

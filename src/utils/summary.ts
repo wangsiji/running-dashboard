@@ -1,5 +1,5 @@
 import type { Activity } from '../core/types';
-import { parseMovingTime } from '../core/hooks/useActivities';
+import { parseMovingTime } from './time';
 
 export type SummaryPeriod = 'year' | 'month' | 'week' | 'day' | 'life';
 
@@ -19,28 +19,36 @@ export function summaryKey(date: string, period: SummaryPeriod): string {
 }
 
 export function summarize(activities: Activity[]) {
-  const distance = activities.reduce((sum, a) => sum + a.distance, 0);
-  const seconds = activities.reduce(
-    (sum, a) => sum + parseMovingTime(a.moving_time),
-    0
-  );
-  const heartRates = activities.filter((a) => (a.average_heartrate ?? 0) > 0);
-  const speeds = activities.map((a) => {
+  let distance = 0,
+    seconds = 0,
+    timedDistance = 0,
+    heartSeconds = 0,
+    beats = 0,
+    maxSpeed = 0;
+  const days = new Set<string>();
+  for (const a of activities) {
+    days.add(a.start_date_local.slice(0, 10));
+    distance += a.distance;
     const time = parseMovingTime(a.moving_time);
-    return time > 0 ? a.distance / time : 0;
-  });
+    if (time <= 0) continue;
+    seconds += time;
+    timedDistance += a.distance;
+    maxSpeed = Math.max(maxSpeed, a.distance / time);
+    if (a.average_heartrate && a.average_heartrate > 0) {
+      beats += a.average_heartrate * time;
+      heartSeconds += time;
+    }
+  }
   return {
     distance,
     seconds,
+    days: days.size,
     count: activities.length,
-    speed: seconds > 0 ? distance / seconds : 0,
+    speed: seconds > 0 ? timedDistance / seconds : 0,
     maxDistance: Math.max(0, ...activities.map((a) => a.distance)),
-    maxSpeed: Math.max(0, ...speeds),
+    maxSpeed,
     elevation: activities.reduce((sum, a) => sum + (a.elevation_gain ?? 0), 0),
-    heartRate: heartRates.length
-      ? heartRates.reduce((sum, a) => sum + a.average_heartrate!, 0) /
-        heartRates.length
-      : null,
+    heartRate: heartSeconds ? beats / heartSeconds : null,
   };
 }
 

@@ -29,3 +29,12 @@ route.svg
 # Python 工具缓存
 .ruff_cache/
 __pycache__/
+
+# 新增原始文件和工作库仅保留在本机
+/data/fit/
+/data/gpx/
+/data/activities.db*
+/data/places.json
+/data/*.tmp
+
+/snapshot/

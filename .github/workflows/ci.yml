@@ -4,11 +4,15 @@ on:
   pull_request:
   push:
     branches: [master]
-    # 只在代码变动时跑；每日数据提交（data/ 下的 db、FIT、JSON）不触发
+    # 只在代码变动时跑；每日数据提交（data/ 下的 JSON）不触发
     paths:
       - 'src/**'
       - 'public/**'
-      - 'sync/*.py'
+      - 'sync/**/*.py'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'config.yml'
+      - 'vite.config.ts'
       - 'requirements*.txt'
       - 'package.json'
       - 'pnpm-lock.yaml'
@@ -66,12 +70,14 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
       - name: Check, lint and build
         run: |
+          pnpm test
           pnpm run check
           pnpm run lint
           pnpm run build
+          pnpm snapshot
         env:
           VITE_MAPBOX_TOKEN: ${{ secrets.MAPBOX_TOKEN }}

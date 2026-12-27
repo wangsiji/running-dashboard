@@ -1,35 +1,74 @@
-import os
-import sys
+"""Offline checks for the public projection and incremental archive."""
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from generator import _interpolate, _is_loop, _route_length_m
+import polyline
+from generator import Generator, merge_runs, public_activity
+from generator.db import Activity
+from polyline_processor import filter_out
 
-
-def demo():
-    # 1km 纬度 ≈ 111.19km（haversine 库值）
-    km = _route_length_m([(0.0, 0.0), (1.0, 0.0)])
-    assert 111_000 < km < 111_400, km
-
-    # 往返 = 单程 x2
-    there = _route_length_m([(0.0, 0.0), (0.5, 0.0)])
-    back = _route_length_m([(0.0, 0.0), (0.5, 0.0), (0.0, 0.0)])
-    assert abs(back - there * 2) < 1, (back, there * 2)
-
-    # 空/单点 = 0
-    assert _route_length_m([]) == 0.0
-    assert _route_length_m([(1.0, 2.0)]) == 0.0
-
-    # 插值取中点
-    assert _interpolate((0.0, 0.0), (2.0, 4.0), 0.5) == (1.0, 2.0)
-    assert _interpolate((0.0, 0.0), (2.0, 4.0), 0.0) == (0.0, 0.0)
-
-    # 闭环判定：起终点够近才算环
-    assert _is_loop([(0.0, 0.0), (0.1, 0.1), (0.0, 0.0)])
-    assert not _is_loop([(0.0, 0.0), (1.0, 1.0)])
-    assert not _is_loop([(0.0, 0.0), (0.1, 0.1)])  # 点太少
-
-    print("generator 几何自检通过 ✓", f"{km:.0f}m")
+from utils import make_activities_file
 
 
-demo()
+def test_routes():
+    raw = polyline.encode([(0, i / 1000) for i in range(11)])
+    assert filter_out(polyline.encode([(0, 0), (0, 0.0001)])) is None
+    assert filter_out("") is None
+    coords = polyline.decode(filter_out(raw))
+    assert coords == [(0, i / 1000) for i in range(2, 9)]
+    with patch("polyline_processor.IGNORE_POLYLINE", [(0, 0.005)]):
+        assert len(polyline.decode(filter_out(raw))) == 2
+    record = {
+        "summary_polyline": raw,
+        "location_country": "小区, 中山路, 大理市, 云南省, 中国",
+    }
+    assert public_activity(record)["location_country"] == "大理市, 云南省"
+    assert record["summary_polyline"] == raw
+    for subtype in ("indoor_running", "treadmill", "indoor"):
+        hidden = public_activity(dict(record, subtype=subtype))
+        assert not hidden["summary_polyline"] and not hidden["location_country"]
+
+
+def test_archive(folder):
+    sql = str(folder / "runs.db")
+    db = Generator(sql)
+    raw = polyline.encode([(0, i / 1000) for i in range(11)])
+    db.session.add(
+        Activity(
+            run_id=2,
+            start_date_local="2026-01-01 11:00:00",
+            summary_polyline=raw,
+            distance=1000,
+            type="Run",
+        )
+    )
+    db.session.commit()
+    rows = db.load()
+    assert rows == db.load()
+    assert db.session.get(Activity, 2).summary_polyline == raw
+    db.session.close()
+    prior = {"run_id": 1, "start_date_local": "2025-12-31 23:00:00", "type": "Run"}
+    same_day = {"run_id": 3, "start_date_local": "2026-01-01 18:00:00", "type": "Run"}
+    combined = merge_runs([prior, same_day], rows + rows)
+    assert [a["streak"] for a in combined] == [1, 2, 2]
+    output = folder / "activities.json"
+    output.write_text(json.dumps(combined))
+    with patch("utils.JSON_FILE", str(output)), patch(
+        "synced_data_file_logger.SYNCED_FILE", str(folder / "ids.json")
+    ):
+        for _ in range(2):
+            make_activities_file(sql, str(folder), str(output), "fit", only_run=True)
+            assert json.loads(output.read_text()) == combined
+
+
+if __name__ == "__main__":
+    with patch("polyline_processor.IGNORE_START_END_RANGE", 0.2), patch(
+        "polyline_processor.IGNORE_RANGE", 0.2
+    ):
+        test_routes()
+    with TemporaryDirectory() as tmp:
+        test_archive(Path(tmp))
+    print("公开轨迹和增量归档自检通过")

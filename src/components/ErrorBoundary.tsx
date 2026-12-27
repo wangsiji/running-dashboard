@@ -33,12 +33,13 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   private handleRetry = () => {
-    resetActivityData();
+    if (!this.props.compact) resetActivityData();
     this.setState({ hasError: false, message: '' });
   };
 
   render() {
     if (this.state.hasError) {
+      const zh = document.documentElement.lang.startsWith('zh');
       return (
         <div
           className={`flex flex-col items-center justify-center gap-3 ${
@@ -55,7 +56,8 @@ export class ErrorBoundary extends Component<Props, State> {
             className="text-base font-medium"
             style={{ color: 'var(--color-text, #e6edf3)' }}
           >
-            {this.props.title ?? 'Failed to load activities'}
+            {this.props.title ??
+              (zh ? '跑步数据加载失败' : 'Failed to load activities')}
           </p>
           <p className="text-xs">{this.state.message}</p>
           <button
@@ -67,7 +69,7 @@ export class ErrorBoundary extends Component<Props, State> {
               color: 'var(--color-on-accent, #ffffff)',
             }}
           >
-            Retry
+            {zh ? '重试' : 'Retry'}
           </button>
         </div>
       );

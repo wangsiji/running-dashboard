@@ -12,7 +12,7 @@ export interface Activity {
   average_heartrate: number | null;
   average_speed: number; // m/s
   elevation_gain: number | null;
-  source: string;
+  source?: string;
   streak: number;
   /** 最好分段成绩（秒）：高驰口径，马拉松里跑出的最快半马也算半马成绩 */
   best_efforts?: Partial<

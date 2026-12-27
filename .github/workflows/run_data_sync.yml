@@ -12,15 +12,17 @@ on:
       - '.github/workflows/run_data_sync.yml'
 
 env:
-  ATHLETE: wangsiji
-  TITLE: 思己 · Running
-  # 轨迹裁剪（隐私）：起终点各裁 10 米，范围内的点也忽略
-  IGNORE_START_END_RANGE: 10
-  IGNORE_RANGE: 10
+  IGNORE_START_END_RANGE: 200
+  IGNORE_RANGE: 200
   IGNORE_POLYLINE: 'ktjrFoemeU~IorGq}DeB'
+
+concurrency:
+  group: coros-sync
+  cancel-in-progress: false
 
 jobs:
   sync:
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     permissions:
       contents: write # 需要回推数据；只能放在作业级
@@ -40,14 +42,21 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Run sync Coros script
-        run: python sync/coros.py ${{ secrets.COROS_ACCOUNT }} ${{ secrets.COROS_PASSWORD }} --only-run
+        env:
+          COROS_ACCOUNT: ${{ secrets.COROS_ACCOUNT }}
+          COROS_PASSWORD: ${{ secrets.COROS_PASSWORD }}
+        run: python sync/coros.py --only-run
+
+      - name: Validate export before committing
+        run: python sync/test_public_archive.py
 
       - name: Push new runs
         run: |
           git config --local user.email 'action@github.com'
           git config --local user.name 'GitHub Action'
-          git add .
-          git commit -m 'update new runs' || echo 'nothing to commit'
+          git add -- data/activities.json data/imported.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'update new runs'
           git pull --rebase --autostash origin master
           git push
 

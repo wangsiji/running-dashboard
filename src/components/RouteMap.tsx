@@ -2,11 +2,22 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { RouteMapProps } from './RouteMapCanvas';
 import { useLocale } from '../core/hooks/useLocale';
 
-const MapCanvas = lazy(() =>
-  import('./RouteMapCanvas').then((module) => ({
-    default: module.RouteMapCanvas,
-  }))
-);
+const MapCanvas =
+  import.meta.env.MODE === 'snapshot'
+    ? lazy(async () => {
+        const { RouteSketch } = await import('./ProfileCard');
+        return {
+          default: ({ selectedActivity }: RouteMapProps) =>
+            selectedActivity ? (
+              <RouteSketch activity={selectedActivity} />
+            ) : null,
+        };
+      })
+    : lazy(() =>
+        import('./RouteMapCanvas').then((module) => ({
+          default: module.RouteMapCanvas,
+        }))
+      );
 
 /** Load WebGL and decode routes only as the map approaches the viewport. */
 export function RouteMap(props: RouteMapProps) {
@@ -28,6 +39,8 @@ export function RouteMap(props: RouteMapProps) {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  if (import.meta.env.MODE === 'snapshot' && !props.selectedActivity)
+    return null;
   const placeholder = (
     <div
       className="flex h-[442px] items-center justify-center rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] text-sm text-[var(--color-muted)]"

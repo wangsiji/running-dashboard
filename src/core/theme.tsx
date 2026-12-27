@@ -13,7 +13,12 @@ export type ThemeMode = 'light' | 'dark';
 const STORAGE_KEY = 'theme';
 
 function resolveTheme(fallback: ThemeMode | 'system' = 'dark'): ThemeMode {
-  const stored = localStorage.getItem(STORAGE_KEY);
+  let stored;
+  try {
+    stored = localStorage.getItem(STORAGE_KEY);
+  } catch {
+    /* Storage disabled */
+  }
   if (stored === 'light' || stored === 'dark') return stored;
   if (fallback === 'system') {
     return window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -29,7 +34,11 @@ function applyTheme(theme: ThemeMode) {
   root.classList.add(theme);
   root.setAttribute('data-theme', theme);
   root.style.colorScheme = theme;
-  localStorage.setItem(STORAGE_KEY, theme);
+  try {
+    localStorage.setItem(STORAGE_KEY, theme);
+  } catch {
+    /* Storage disabled */
+  }
 }
 
 type ThemeContextValue = {

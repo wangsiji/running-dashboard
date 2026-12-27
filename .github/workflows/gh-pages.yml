@@ -42,10 +42,10 @@ jobs:
       - name: Setup Node.js environment
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
-      - name: Enable corepack
-        run: npm install -g corepack@latest && corepack enable pnpm
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
 
       - name: Get pnpm store directory
         shell: bash
@@ -60,7 +60,10 @@ jobs:
             ${{ runner.os }}-pnpm-store-
 
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
+
+      - name: Check public data
+        run: pnpm test
 
       - name: Build
         env:

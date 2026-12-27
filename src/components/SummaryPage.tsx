@@ -10,7 +10,7 @@ import {
 } from 'recharts';
 import type { Activity } from '../core/types';
 import { useLocale } from '../core/hooks/useLocale';
-import { formatPace } from '../core/hooks/useActivities';
+import { formatPace, formatPlace } from '../core/hooks/useActivities';
 import {
   groupSummary,
   summaryKey,
@@ -42,7 +42,7 @@ function SummaryCard({
   const stats = summarize(activities);
   const chart = summaryChart(activities, period, label);
   const metrics = [
-    [zh ? '活动次数' : 'Activities', String(stats.count)],
+    [zh ? '次数 / 天数' : 'Runs / days', stats.count + ' / ' + stats.days],
     [
       zh ? '运动时间' : 'Moving time',
       `${Math.floor(stats.seconds / 3600)}h ${Math.floor((stats.seconds % 3600) / 60)}m`,
@@ -174,7 +174,10 @@ function SummaryCard({
               onClick={() => onSelectActivity(a)}
             >
               <span>
-                {a.start_date_local.slice(11, 16)} · {a.name}
+                {a.start_date_local.slice(11, 16)} ·{' '}
+                {a.name ||
+                  formatPlace(a.location_country) ||
+                  (zh ? '跑步' : 'Run')}
               </span>
               <span className="shrink-0 text-[var(--color-accent)]">
                 {number(a.distance / 1000)} km ↗
@@ -206,10 +209,10 @@ export function SummaryPage({
   );
   const years = useMemo(
     () =>
-      [...new Set(activities.map((a) => a.start_date_local.slice(0, 4)))]
+      [...new Set(activities.map((a) => summaryKeyYear(a, period)))]
         .sort()
         .reverse(),
-    [activities]
+    [activities, period]
   );
   const groups = useMemo(
     () =>
@@ -228,7 +231,7 @@ export function SummaryPage({
     ['month', zh ? '月' : 'Month'],
     ['week', zh ? '周' : 'Week'],
     ['day', zh ? '日' : 'Day'],
-    ['life', 'Life'],
+    ['life', zh ? '全部' : 'All'],
   ];
   return (
     <main className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6">
@@ -292,9 +295,10 @@ export function SummaryPage({
               aria-pressed={period === value}
               onClick={() => {
                 setPeriod(value);
+                if (value === 'week' || period === 'week') setYear('all');
                 setLimit(12);
               }}
-              className={`rounded-lg px-4 py-2 text-sm ${period === value ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)]' : 'text-[var(--color-muted)] hover:text-[var(--color-text)]'}`}
+              className={`rounded-lg px-2 py-2 text-sm sm:px-4 ${period === value ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)]' : 'text-[var(--color-muted)] hover:text-[var(--color-text)]'}`}
             >
               {label}
             </button>

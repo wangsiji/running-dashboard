@@ -1,242 +1,232 @@
-import { memo } from 'react';
-import type { Activity, SportFilter } from '../core/types';
+import { useMemo, useRef, useEffect, useState } from 'react';
+import * as polyline from '@mapbox/polyline';
+import type { Activity } from '../core/types';
+import { formatPace, formatPlace } from '../core/hooks/useActivities';
 import { useLocale } from '../core/hooks/useLocale';
-import {
-  formatDistance,
-  parseMovingTime,
-  extractProvince,
-} from '../core/hooks/useActivities';
-import { AVATAR } from '../core/config';
+import { clockTime, parseMovingTime } from '../utils/time';
+import { RouteMap } from './RouteMap';
+import { ErrorBoundary } from './ErrorBoundary';
+import { useTheme } from '../core/theme';
 
-interface ProfileCardProps {
-  activities: Activity[];
-  filter?: SportFilter;
+export function place(a: Activity, zh: boolean) {
+  return a.subtype === 'indoor'
+    ? zh
+      ? '室内跑'
+      : 'Indoor run'
+    : formatPlace(a.location_country) || (zh ? '跑步' : 'Run');
 }
-
-export const ProfileCard = memo(function ProfileCard({
-  activities,
-  filter = 'all',
-}: ProfileCardProps) {
-  const { t, locale } = useLocale();
-
-  // Filter activities by sport type for distance/count/time
-  const filteredActivities =
-    filter === 'all' ? activities : activities.filter((a) => a.type === filter);
-
-  const totalDistance = filteredActivities.reduce((s, a) => s + a.distance, 0);
-  const totalCount = filteredActivities.length;
-  const totalSeconds = filteredActivities.reduce(
-    (s, a) => s + parseMovingTime(a.moving_time),
-    0
-  );
-
-  const allDates = activities.map((a) =>
-    new Date(a.start_date_local).getFullYear()
-  );
-  const yearsActive =
-    allDates.length > 0 ? Math.max(...allDates) - Math.min(...allDates) + 1 : 0;
-
-  // Countries and provinces — use shared extractProvince for consistency with ChinaMap
-  const countries = new Set<string>();
-  const provinces = new Set<string>();
-  for (const a of activities) {
-    const loc = a.location_country;
-    if (!loc || loc === 'None') continue;
-    // Detect country
-    if (loc.startsWith('{')) {
-      try {
-        const d = JSON.parse(loc.replace(/'/g, '"').replace(/None/g, 'null'));
-        if (d.country) countries.add(d.country);
-      } catch {
-        /* ignore */
-      }
-    } else if (loc.includes('泰国')) {
-      countries.add('泰国');
-    } else if (loc.includes('日本')) {
-      countries.add('日本');
-    } else {
-      countries.add('中国');
-    }
-    // Province — use shared logic (China-only)
-    const p = extractProvince(loc);
-    if (p) provinces.add(p);
-  }
-
-  const formatHours = (secs: number) => `${(secs / 3600).toFixed(1)}h`;
-
-  const latest =
-    activities.length > 0
-      ? [...activities].sort(
-          (a, b) =>
-            new Date(b.start_date_local).getTime() -
-            new Date(a.start_date_local).getTime()
-        )[0]
-      : null;
-
-  const formatDate = (dateStr: string) => {
-    const d = new Date(dateStr);
-    if (locale === 'zh') {
-      return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
-    }
-    return d.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
-  };
-
+export function RouteSketch({ activity }: { activity: Activity }) {
+  const zh = useLocale().locale === 'zh';
+  const line = useMemo(() => {
+    if (!activity.summary_polyline) return [];
+    const coords = polyline.decode(activity.summary_polyline);
+    if (coords.length < 2) return [];
+    const cos = Math.cos((coords[0][0] * Math.PI) / 180);
+    const xs = coords.map((c) => c[1] * cos),
+      ys = coords.map((c) => -c[0]);
+    const left = Math.min(...xs),
+      top = Math.min(...ys);
+    const w = Math.max(...xs) - left,
+      h = Math.max(...ys) - top;
+    const scale = Math.min(285 / (w || 1e-8), 132 / (h || 1e-8));
+    return coords.map((_, i) => [
+      (170 + (xs[i] - left - w / 2) * scale).toFixed(1),
+      (82 + (ys[i] - top - h / 2) * scale).toFixed(1),
+    ]);
+  }, [activity]);
   return (
-    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-5 hover:border-[var(--color-accent)]/30 hover:bg-[var(--color-accent)]/5 hover:shadow-[var(--color-accent)]/5 hover:shadow-lg">
-      {/* Avatar top-left + Distance */}
-      <div className="flex items-center gap-4">
-        <div className="h-14 w-14 shrink-0 overflow-hidden rounded-full border-2 border-[var(--color-border)]">
-          {AVATAR ? (
-            <img
-              src={AVATAR}
-              alt="avatar"
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center bg-[var(--color-accent)]/20">
-              <svg
-                className="h-7 w-7 text-[var(--color-accent)]"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={1.5}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"
-                />
-              </svg>
-            </div>
-          )}
-        </div>
-        <div className="flex-1 text-center">
-          <p className="font-mono text-3xl font-bold">
-            {formatDistance(totalDistance)}
-            <span className="ml-1 text-base font-normal text-[var(--color-muted)]">
-              km
-            </span>
-          </p>
-          <p className="mt-0.5 flex items-center justify-center gap-1 text-sm text-[var(--color-muted)]">
-            <svg
-              className="h-3.5 w-3.5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-              />
-            </svg>
-            {countries.size} {t('countries')} ·
-            <svg
-              className="h-3.5 w-3.5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
-              />
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
-              />
-            </svg>
-            {provinces.size} {t('provinces')}
-          </p>
-        </div>
-      </div>
-
-      {/* Stats row - Strava style */}
-      <div className="mt-4 grid grid-cols-3 gap-2 border-t border-[var(--color-border)] pt-4 text-center">
-        <div>
-          <p className="flex items-center justify-center gap-1 text-xs text-[var(--color-muted)]">
-            <svg
-              className="h-3 w-3"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M13 10V3L4 14h7v7l9-11h-7z"
-              />
-            </svg>
-            {t('activities')}
-          </p>
-          <p className="text-lg font-bold">{totalCount.toLocaleString()}</p>
-        </div>
-        <div className="border-x border-[var(--color-border)]">
-          <p className="flex items-center justify-center gap-1 text-xs text-[var(--color-muted)]">
-            <svg
-              className="h-3 w-3"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-              />
-            </svg>
-            {t('years')}
-          </p>
-          <p className="text-lg font-bold">{yearsActive}</p>
-        </div>
-        <div>
-          <p className="flex items-center justify-center gap-1 text-xs text-[var(--color-muted)]">
-            <svg
-              className="h-3 w-3"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-              />
-            </svg>
-            {locale === 'zh' ? '时间' : 'Time'}
-          </p>
-          <p className="text-lg font-bold">{formatHours(totalSeconds)}</p>
-        </div>
-      </div>
-
-      {/* Latest Activity */}
-      {latest && (
-        <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-          <p className="mb-1 text-xs text-[var(--color-muted)]">
-            {locale === 'zh' ? '最近活动' : 'Latest Activity'}
-          </p>
-          <p className="text-sm font-medium">
-            {latest.type === 'Run' ? '🏃 ' : '🚴 '}
-            {latest.name || (latest.type === 'Run' ? 'Run' : 'Ride')}
-            <span className="font-normal text-[var(--color-muted)]">
-              {' '}
-              · {formatDistance(latest.distance)} km ·{' '}
-              {formatDate(latest.start_date_local)}
-            </span>
-          </p>
-        </div>
+    <div className="sketch">
+      {line.length ? (
+        <svg viewBox="0 0 340 164" aria-hidden="true">
+          <polyline
+            points={line.join(' ')}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle
+            cx={line[0][0]}
+            cy={line[0][1]}
+            r="5"
+            fill="var(--color-card)"
+            stroke="currentColor"
+            strokeWidth="3"
+          />
+          <circle
+            cx={line[line.length - 1][0]}
+            cy={line[line.length - 1][1]}
+            r="4"
+            fill="currentColor"
+            stroke="var(--color-card)"
+            strokeWidth="1.5"
+          />
+        </svg>
+      ) : (
+        <span>{zh ? '无公开轨迹' : 'No public route'}</span>
       )}
     </div>
   );
-});
+}
+function RunMetrics({ a, full = false }: { a: Activity; full?: boolean }) {
+  const { locale, t } = useLocale();
+  const metrics = [
+    [t('distance'), (a.distance / 1000).toFixed(2), 'km'],
+    [t('pace'), formatPace(a.average_speed), '/km'],
+    [t('duration'), clockTime(parseMovingTime(a.moving_time)), ''],
+  ];
+  if (full)
+    metrics.push(
+      [
+        t('hr'),
+        a.average_heartrate ? String(Math.round(a.average_heartrate)) : '—',
+        'bpm',
+      ],
+      [
+        locale === 'zh' ? '累计爬升' : 'Ascent',
+        a.elevation_gain == null ? '—' : String(a.elevation_gain),
+        'm',
+      ]
+    );
+  return (
+    <dl className="run-metrics">
+      {metrics.map(([label, value, unit]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>
+            {value} <small>{unit}</small>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function ProfileCard({
+  activity: a,
+  onSelect,
+}: {
+  activity?: Activity;
+  onSelect: (a: Activity) => void;
+}) {
+  const zh = useLocale().locale === 'zh';
+  if (!a)
+    return (
+      <section className="panel">{zh ? '暂无跑步记录' : 'No runs yet'}</section>
+    );
+  return (
+    <section className="panel latest">
+      <div className="panel-head">
+        <h2>{zh ? '最近一次跑步' : 'Latest run'}</h2>
+        <button onClick={() => onSelect(a)}>
+          {zh ? '查看详情' : 'Details'} ↗
+        </button>
+      </div>
+      <div className="recent-label">
+        <b>{place(a, zh)}</b>
+        <span>{a.start_date_local.slice(0, 16).replace('T', ' ')}</span>
+      </div>
+      <button
+        className="sketch-button"
+        aria-label={zh ? '打开跑步详情' : 'Open run'}
+        onClick={() => onSelect(a)}
+      >
+        <RouteSketch activity={a} />
+      </button>
+      <RunMetrics a={a} />
+    </section>
+  );
+}
+
+export function RunDetail({
+  activity: a,
+  onClose,
+}: {
+  activity: Activity;
+  onClose: () => void;
+}) {
+  const { locale, t } = useLocale();
+  const zh = locale === 'zh';
+  const { dark } = useTheme();
+  const ref = useRef<HTMLDialogElement>(null);
+  const [map, setMap] = useState(false);
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="run-detail panel"
+      aria-labelledby="detail-title"
+      onCancel={onClose}
+      onClick={(e) => {
+        if (e.target !== e.currentTarget) return;
+        const { left, right, top, bottom } =
+          e.currentTarget.getBoundingClientRect();
+        if (
+          e.clientX < left ||
+          e.clientX > right ||
+          e.clientY < top ||
+          e.clientY > bottom
+        )
+          onClose();
+      }}
+    >
+      <div className="panel-head">
+        <h2 id="detail-title">
+          {place(a, zh)} · {a.start_date_local.slice(0, 16).replace('T', ' ')}
+        </h2>
+        <button
+          aria-label={zh ? '关闭详情' : 'Close details'}
+          onClick={onClose}
+        >
+          ✕
+        </button>
+      </div>
+      <RunMetrics a={a} full />
+      {a.best_efforts && (
+        <div className="efforts">
+          <b>{zh ? 'FIT 最快分段' : 'Best FIT splits'}</b>
+          {Object.entries(a.best_efforts).map(([k, v]) => (
+            <span key={k}>
+              {k === 'half'
+                ? zh
+                  ? '半马'
+                  : 'Half'
+                : k === 'marathon'
+                  ? zh
+                    ? '全马'
+                    : 'Marathon'
+                  : k.toUpperCase()}{' '}
+              · {clockTime(v)}
+            </span>
+          ))}
+        </div>
+      )}
+      {map ? (
+        <ErrorBoundary compact title={t('routeMapFailed')}>
+          <RouteMap activities={[a]} selectedActivity={a} dark={dark} />
+        </ErrorBoundary>
+      ) : (
+        <RouteSketch activity={a} />
+      )}
+      {a.summary_polyline && (
+        <div className="detail-note">
+          <span>
+            {zh
+              ? '仅展示部分轨迹，里程按原记录统计。'
+              : 'Partial route. Distance is from the original run.'}
+          </span>
+          {import.meta.env.MODE !== 'snapshot' && (
+            <button onClick={() => setMap(!map)}>
+              {map ? (zh ? '轨迹图' : 'Sketch') : zh ? '加载地图' : 'Load map'}
+            </button>
+          )}
+        </div>
+      )}
+    </dialog>
+  );
+}

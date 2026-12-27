@@ -21,8 +21,6 @@ function formatDate(d: string): string {
   return d.slice(0, 10);
 }
 
-// 距离窗口贴着真实比赛距离（含 GPS 误差余量）。放宽会让训练跑混进来：
-// 例如 20.00km 的日常跑不该被算成半马 PB。
 const DISTANCES = [
   { key: '5k', zh: '5公里', en: '5K' },
   { key: '10k', zh: '10公里', en: '10K' },
@@ -47,57 +45,23 @@ export const PersonalBest = memo(function PersonalBest({
     return { key, activity: pick?.activity ?? null, time: pick?.time ?? 0 };
   });
 
-  const hasBests = bests.some((b) => b.activity !== null);
-  if (!hasBests) return null;
-
   return (
-    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] px-4 py-3 hover:border-[var(--color-accent)]/30 hover:bg-[var(--color-accent)]/5 hover:shadow-[var(--color-accent)]/5 hover:shadow-lg">
-      <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold">
-        <svg
-          className="h-4 w-4 text-[var(--color-accent)]"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={2}
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"
-          />
-        </svg>
-        {locale === 'zh' ? '个人最佳' : 'Personal Best'}
-      </h3>
-
-      <div className="divide-y divide-[var(--color-border)]">
-        {bests.map(({ key, activity, time }) => (
-          <button
-            type="button"
-            disabled={!activity || !onSelectActivity}
-            key={key}
-            className={`flex w-full items-center justify-between gap-3 py-2 text-left ${
-              activity
-                ? '-mx-2 cursor-pointer rounded-lg px-2 transition-colors hover:bg-[var(--color-bg)]'
-                : ''
-            }`}
-            onClick={() => activity && onSelectActivity?.(activity)}
-          >
-            <span className="font-mono text-[10px] text-[var(--color-muted)]">
-              {activity ? formatDate(activity.start_date_local) : '----'}
-            </span>
-            <span className="text-xs text-[var(--color-text)]">
-              {locale === 'zh'
-                ? DISTANCES.find((d) => d.key === key)?.zh
-                : DISTANCES.find((d) => d.key === key)?.en}
-            </span>
-            <span
-              className={`font-mono text-xs font-bold ${activity ? 'text-[var(--color-accent)]' : 'text-[var(--color-muted)]'}`}
-            >
-              {activity ? formatTime(time) : '--'}
-            </span>
-          </button>
-        ))}
+    <section className="panel bests">
+      <div className="panel-head">
+        <h2>{locale === 'zh' ? '个人最佳' : 'Personal bests'}</h2>
+        <span>{locale === 'zh' ? 'FIT 最快分段' : 'Best FIT splits'}</span>
       </div>
-    </div>
+      {bests.map(({ key, activity, time }, i) => (
+        <button
+          key={key}
+          disabled={!activity}
+          onClick={() => onSelectActivity?.(activity)}
+        >
+          <span>{DISTANCES[i][locale]}</span>
+          <time>{activity ? formatDate(activity.start_date_local) : '—'}</time>
+          <b>{activity ? formatTime(time) : '—'}</b>
+        </button>
+      ))}
+    </section>
   );
 });

@@ -1,4 +1,3 @@
-import type { Activity } from '../core/types';
 import { useLocale } from '../core/hooks/useLocale';
 
 type Page = 'home' | 'tracks' | 'summary';
@@ -6,7 +5,6 @@ type Page = 'home' | 'tracks' | 'summary';
 interface HeaderProps {
   dark: boolean;
   toggleTheme: () => void;
-  activities: Activity[];
   page: Page;
   onNavigate: (p: Page) => void;
 }
@@ -31,7 +29,20 @@ export function Header({ dark, toggleTheme, page, onNavigate }: HeaderProps) {
           title={locale === 'zh' ? '回到首页' : 'Go to home'}
           className="cursor-pointer border-0 bg-transparent p-0 text-xl font-bold text-[var(--color-text)]"
         >
-          RUNNING<span className="text-[var(--color-run)]">.</span>PAGE
+          <svg
+            viewBox="0 0 40 32"
+            width="38"
+            height="32"
+            fill="none"
+            stroke="var(--color-accent)"
+            strokeWidth="4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 24 15 6h9L12 24m9 0L33 6m-6 18h7" />
+          </svg>
+          <span>{locale === 'zh' ? '跑步看板' : 'Running Dashboard'}</span>
         </button>
 
         {/* Right nav */}

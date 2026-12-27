@@ -1,4 +1,4 @@
-import { createContext, use, useState, useCallback } from 'react';
+import { createContext, useEffect, use, useState, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { messages, type Locale } from '../i18n';
 import { DEFAULT_LOCALE } from '../config';
@@ -16,9 +16,23 @@ const LocaleContext = createContext<LocaleContextValue>({
 });
 
 export function LocaleProvider({ children }: { children: ReactNode }) {
-  // 不读 localStorage：同域名下的旧站存过 'locale'，会把这里的默认值一直盖掉，
-  // 而界面里并没有语言切换入口。默认语言只认 config.yml 的 locale。
-  const [locale, setLocale] = useState<Locale>(DEFAULT_LOCALE);
+  const [locale, setLocale] = useState<Locale>(() => {
+    try {
+      const saved = localStorage.getItem('running.locale');
+      if (saved === 'en' || saved === 'zh') return saved;
+    } catch {
+      /* Private browsing */
+    }
+    return DEFAULT_LOCALE;
+  });
+  useEffect(() => {
+    document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
+    try {
+      localStorage.setItem('running.locale', locale);
+    } catch {
+      /* Private browsing */
+    }
+  }, [locale]);
 
   const updateLocale = useCallback((l: Locale) => setLocale(l), []);
 

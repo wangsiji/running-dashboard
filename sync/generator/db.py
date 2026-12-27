@@ -198,9 +198,9 @@ def update_or_create_activity(session, run_activity):
             )
             if location_country:
                 activity.location_country = location_country
-    except Exception as e:  # noqa: BLE001
-        print(f"something wrong with {run_activity.id}")
-        print(str(e))
+    except Exception:
+        session.rollback()
+        raise
 
     return created
 

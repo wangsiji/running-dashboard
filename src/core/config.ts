@@ -18,7 +18,6 @@ interface AppConfig {
   theme: 'light' | 'dark' | 'system';
   theme_preset: string;
   goals: Record<string, GoalConfig>;
-  avatar?: string;
   mapbox_token?: string;
 }
 
@@ -35,6 +34,5 @@ export const DEFAULT_GOAL: GoalConfig = GOALS.all ?? {
   weekly: 35,
   unit: 'distance',
 };
-export const AVATAR: string = config.avatar ?? '';
 export const MAPBOX_TOKEN: string =
   import.meta.env.VITE_MAPBOX_TOKEN || config.mapbox_token || '';

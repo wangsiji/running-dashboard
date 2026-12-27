@@ -8,7 +8,6 @@ import { useLocale } from '../core/hooks/useLocale';
 import './RouteMap.css';
 // maplibre 6 运行时会按路径 new Worker() 加载渲染 worker。GH Pages 子路径(/running-dashboard/)
 // 下相对 URL 解析错 → "Worker failed to load"。用 ?url 让 Vite 按 BASE_URL 产出正确资产 URL。
-// eslint-disable-next-line import/default
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 if (maplibreWorkerUrl) maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
@@ -275,7 +274,7 @@ export function RouteMapCanvas({
             title={selectedActivity?.name}
           >
             {selectedActivity
-              ? `${selectedActivity.name} · ${(selectedActivity.distance / 1000).toFixed(1)} km`
+              ? `${selectedActivity.name || selectedActivity.start_date_local.slice(0, 10)} · ${(selectedActivity.distance / 1000).toFixed(1)} km`
               : `${routes.length.toLocaleString()} ${zh ? '条轨迹' : 'routes'}`}
           </p>
         </div>
@@ -319,7 +318,7 @@ export function RouteMapCanvas({
                 : 'Loading map…'
               : provider === 'carto'
                 ? zh
-                  ? '备用底图 · CARTO'
+                  ? '底图 · CARTO'
                   : 'Alternative basemap · CARTO'
                 : zh
                   ? '底图 · Mapbox'

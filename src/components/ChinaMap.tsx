@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { Activity, SportFilter } from '../core/types';
 import { useLocale } from '../core/hooks/useLocale';
 import { extractProvince } from '../core/hooks/useActivities';
@@ -65,16 +65,29 @@ export const ChinaMap = memo(function ChinaMap({
 }: ChinaMapProps) {
   const { locale } = useLocale();
   const [hoveredProvince, setHoveredProvince] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const [features, setFeatures] = useState<GeoFeature[]>([]);
 
+  const containerRef = useRef<HTMLDivElement>(null);
   const SVG_W = 260;
   const SVG_H = 190;
 
   // Lazy-load GeoJSON to keep initial bundle small
   useEffect(() => {
-    import('../assets/china-provinces.json').then((mod) => {
-      setFeatures((mod.default as { features: GeoFeature[] }).features);
-    });
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        observer.disconnect();
+        import('../assets/china-provinces.json')
+          .then((mod) => {
+            setFeatures((mod.default as { features: GeoFeature[] }).features);
+          })
+          .catch(() => setUnavailable(true));
+      },
+      { rootMargin: '150px' }
+    );
+    observer.observe(containerRef.current!);
+    return () => observer.disconnect();
   }, []);
 
   const paths = useMemo(
@@ -113,6 +126,7 @@ export const ChinaMap = memo(function ChinaMap({
 
   return (
     <div
+      ref={containerRef}
       role="region"
       aria-label={locale === 'zh' ? '足迹地图' : 'Footprint map'}
       className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-5"
@@ -157,77 +171,92 @@ export const ChinaMap = memo(function ChinaMap({
         </div>
       </div>
 
-      {/* SVG Map — aspect-ratio wrapper prevents stretching */}
-      <div className="relative" style={{ aspectRatio: `${SVG_W} / ${SVG_H}` }}>
-        <svg
-          key={filter}
-          role="group"
-          aria-label={
-            locale === 'zh' ? '按省份筛选路线' : 'Filter routes by province'
-          }
-          viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-          preserveAspectRatio="xMidYMid meet"
-          width="100%"
-          height="100%"
-          style={{ display: 'block', position: 'absolute', inset: 0 }}
+      {unavailable ? (
+        <div className="flex flex-wrap gap-2">
+          {[...provinceCount].map(([region, count]) => (
+            <button
+              className="field"
+              key={region}
+              onClick={() => handleClick(region)}
+            >
+              {region} · {count}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div
+          className="relative"
+          style={{ aspectRatio: `${SVG_W} / ${SVG_H}` }}
         >
-          {paths.map((feature) => {
-            const name = feature.name;
-            const count = provinceCount.get(name) ?? 0;
-            const visited = count > 0;
-            const isHovered = hoveredProvince === name;
-            const isSelected = selectedProvince === name;
-
-            let fill: string;
-            if (visited) {
-              if (isSelected) {
-                fill = 'var(--color-accent)';
-              } else if (isHovered) {
-                fill =
-                  'color-mix(in srgb, var(--color-accent) 80%, transparent)';
-              } else if (selectedProvince) {
-                // dim other provinces when one is selected
-                fill =
-                  'color-mix(in srgb, var(--color-accent) 25%, transparent)';
-              } else {
-                fill =
-                  'color-mix(in srgb, var(--color-accent) 55%, transparent)';
-              }
-            } else {
-              fill = 'var(--color-border)';
+          <svg
+            key={filter}
+            role="group"
+            aria-label={
+              locale === 'zh' ? '按省份筛选路线' : 'Filter routes by province'
             }
+            viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+            preserveAspectRatio="xMidYMid meet"
+            width="100%"
+            height="100%"
+            style={{ display: 'block', position: 'absolute', inset: 0 }}
+          >
+            {paths.map((feature) => {
+              const name = feature.name;
+              const count = provinceCount.get(name) ?? 0;
+              const visited = count > 0;
+              const isHovered = hoveredProvince === name;
+              const isSelected = selectedProvince === name;
 
-            return (
-              <path
-                key={feature.adcode}
-                d={feature.path}
-                fill={fill}
-                stroke="var(--color-bg)"
-                strokeWidth="0.5"
-                className={`transition-all duration-150 ${visited ? 'cursor-pointer focus:outline-2 focus:outline-[var(--color-accent)]' : 'cursor-default'}`}
-                onMouseEnter={() => setHoveredProvince(name)}
-                onMouseLeave={() => setHoveredProvince(null)}
-                role={visited && onSelectProvince ? 'button' : undefined}
-                tabIndex={visited && onSelectProvince ? 0 : undefined}
-                aria-label={`${name} · ${count} ${locale === 'zh' ? '次活动' : 'activities'}`}
-                aria-pressed={
-                  visited && onSelectProvince ? isSelected : undefined
+              let fill: string;
+              if (visited) {
+                if (isSelected) {
+                  fill = 'var(--color-accent)';
+                } else if (isHovered) {
+                  fill =
+                    'color-mix(in srgb, var(--color-accent) 80%, transparent)';
+                } else if (selectedProvince) {
+                  // dim other provinces when one is selected
+                  fill =
+                    'color-mix(in srgb, var(--color-accent) 25%, transparent)';
+                } else {
+                  fill =
+                    'color-mix(in srgb, var(--color-accent) 55%, transparent)';
                 }
-                onFocus={() => setHoveredProvince(name)}
-                onBlur={() => setHoveredProvince(null)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    handleClick(name);
-                  }
-                }}
-                onClick={() => handleClick(name)}
-              />
-            );
-          })}
-        </svg>
-      </div>
+              } else {
+                fill = 'var(--color-border)';
+              }
 
+              return (
+                <path
+                  key={feature.adcode}
+                  d={feature.path}
+                  fill={fill}
+                  stroke="var(--color-bg)"
+                  strokeWidth="0.5"
+                  className={`transition-all duration-150 ${visited ? 'cursor-pointer focus:outline-2 focus:outline-[var(--color-accent)]' : 'cursor-default'}`}
+                  onMouseEnter={() => setHoveredProvince(name)}
+                  onMouseLeave={() => setHoveredProvince(null)}
+                  role={visited && onSelectProvince ? 'button' : undefined}
+                  tabIndex={visited && onSelectProvince ? 0 : undefined}
+                  aria-label={`${name} · ${count} ${locale === 'zh' ? '次活动' : 'activities'}`}
+                  aria-pressed={
+                    visited && onSelectProvince ? isSelected : undefined
+                  }
+                  onFocus={() => setHoveredProvince(name)}
+                  onBlur={() => setHoveredProvince(null)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      handleClick(name);
+                    }
+                  }}
+                  onClick={() => handleClick(name)}
+                />
+              );
+            })}
+          </svg>
+        </div>
+      )}
       {/* Tooltip */}
       <div className="mt-1.5 h-4 text-xs text-[var(--color-muted)]">
         {displayProvince && (

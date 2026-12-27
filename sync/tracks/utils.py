@@ -6,7 +6,7 @@
 # license that can be found in the LICENSE file.
 
 import math
-from datetime import datetime
+from datetime import UTC
 
 import pytz
 import s2sphere as s2
@@ -39,23 +39,23 @@ def lat2y(lat_deg: float) -> float:
 
 
 def parse_datetime_to_local(start_time, end_time, point):
-    if not point:
-        timezone = "Asia/Shanghai"
-    else:
-        # just parse the start time, because start/end maybe different
-        offset = start_time.utcoffset()
-        if offset:
-            return start_time + offset, end_time + offset
+    zone_name = "Asia/Shanghai"
+    if point:
         lat, lng = point
         try:
-            timezone = get_tz(lng=lng, lat=lat)
-        except Exception as e:  # noqa: BLE001
-            # just a little trick when tzfpy support windows will delete this
-            print(f"tzfpy error: {e} fallback to timezonefinder")
-            lat, lng = point
-            timezone = tf.timezone_at(lng=lng, lat=lat)
-    tc_offset = datetime.now(pytz.timezone(timezone)).utcoffset()
-    return start_time + tc_offset, end_time + tc_offset
+            zone_name = (
+                tf.timezone_at(lng=lng, lat=lat) if tf else get_tz(lng=lng, lat=lat)
+            ) or zone_name
+        except (ValueError, RuntimeError):
+            pass
+    zone = pytz.timezone(zone_name)
+
+    def local(value):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        return value.astimezone(zone)
+
+    return local(start_time), local(end_time)
 
 
 def get_normalized_sport_type(sport_type):

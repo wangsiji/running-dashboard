@@ -1,11 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { summarize } from '../utils/summary';
 import { exportCard } from '../utils/exportCard';
+import ClusterWorker from '../workers/clusterTracks.worker.ts?worker&inline';
 import { RouteMap } from './RouteMap';
 import * as polyline from '@mapbox/polyline';
 import type { Activity } from '../core/types';
 import {
   getAvailableYears,
-  formatDistance,
   parseMovingTime,
   formatPace,
 } from '../core/hooks/useActivities';
@@ -159,25 +160,15 @@ export function TracksPage({
 
   const withPolyline = useMemo(
     () =>
-      base.filter((a) => a.summary_polyline && a.summary_polyline.length > 20),
+      base.filter((a) => a.summary_polyline && a.summary_polyline.length > 0),
     [base]
   );
 
-  const { totalDist, totalTime, avgPace } = useMemo(() => {
-    let totalDist = 0,
-      totalTime = 0,
-      speed = 0,
-      runs = 0;
-    for (const activity of base) {
-      totalDist += activity.distance;
-      totalTime += parseMovingTime(activity.moving_time);
-      if (activity.type === 'Run' && activity.average_speed > 0) {
-        speed += activity.average_speed;
-        runs++;
-      }
-    }
-    return { totalDist, totalTime, avgPace: runs ? speed / runs : 0 };
-  }, [base]);
+  const {
+    distance: totalDist,
+    seconds: totalTime,
+    speed: avgPace,
+  } = useMemo(() => summarize(base), [base]);
 
   // Cluster tracks — defer heavy work
   type Cluster = { representative: Activity; count: number; color: string };
@@ -186,10 +177,7 @@ export function TracksPage({
   const clustering = clusteredInput !== withPolyline;
 
   useEffect(() => {
-    const worker = new Worker(
-      new URL('../workers/clusterTracks.worker.ts', import.meta.url),
-      { type: 'module' }
-    );
+    const worker = new ClusterWorker();
     worker.onmessage = ({
       data,
     }: MessageEvent<{ index: number; count: number }[]>) => {
@@ -300,14 +288,16 @@ export function TracksPage({
           {/* Stats card */}
           <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-4">
             <p className="mb-3 text-[10px] tracking-wider text-[var(--color-muted)] uppercase">
-              {selectedYear ?? (locale === 'zh' ? '全部' : 'Total')}
+              {selectedYear ?? (locale === 'zh' ? '全部' : 'Total')} ·{' '}
+              {withPolyline.length}{' '}
+              {locale === 'zh' ? '条公开轨迹' : 'public routes'}
             </p>
-            <div className="grid grid-cols-2 gap-4 lg:grid-cols-1">
+            <div className="grid grid-cols-2 gap-4">
               <div>
                 <p className="text-[10px] tracking-wider text-[var(--color-muted)] uppercase">
                   {locale === 'zh' ? '活动' : 'Activities'}
                 </p>
-                <p className="font-mono text-2xl font-bold text-[var(--color-accent)]">
+                <p className="font-mono text-xl font-bold text-[var(--color-accent)]">
                   {base.length}
                 </p>
               </div>
@@ -315,8 +305,8 @@ export function TracksPage({
                 <p className="text-[10px] tracking-wider text-[var(--color-muted)] uppercase">
                   {locale === 'zh' ? '距离' : 'Distance'}
                 </p>
-                <p className="font-mono text-2xl font-bold">
-                  {formatDistance(totalDist)}{' '}
+                <p className="font-mono text-xl font-bold">
+                  {(totalDist / 1000).toFixed(2)}{' '}
                   <span className="text-sm font-normal text-[var(--color-muted)]">
                     km
                   </span>
@@ -377,7 +367,7 @@ export function TracksPage({
                 </button>
               </div>
               <p className="mb-0.5 truncate text-xs font-semibold">
-                {selectedActivity.name}
+                {selectedActivity.name || (locale === 'zh' ? '跑步' : 'Run')}
               </p>
               <p className="mb-2 text-[10px] text-[var(--color-muted)]">
                 {new Date(selectedActivity.start_date_local).toLocaleDateString(

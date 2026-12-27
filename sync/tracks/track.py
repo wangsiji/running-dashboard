@@ -119,11 +119,7 @@ class Track:
             decoder = Decoder(stream)
             messages, errors = decoder.read(convert_datetimes_to_dates=False)
             if errors:
-                print(
-                    f"FIT file read fail: {errors}. The file appears to be corrupted and will be removed."
-                )
-                os.remove(file_name)
-                return
+                raise TrackLoadError("Corrupted FIT file")
             if (
                 messages.get("session_mesgs") is None
                 or messages.get("session_mesgs")[0].get("total_distance") is None
@@ -142,7 +138,7 @@ class Track:
     def load_from_db(self, activity):
         # use strava as file name
         self.file_names = [str(activity.run_id)]
-        start_time = datetime.datetime.strptime(  # noqa: DTZ007
+        start_time = datetime.datetime.strptime(
             activity.start_date_local, "%Y-%m-%d %H:%M:%S"
         )
         self.start_time_local = start_time

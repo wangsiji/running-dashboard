@@ -2,11 +2,12 @@ import argparse
 import asyncio
 import hashlib
 import os
-import time
+import re
 
 import aiofiles
 import httpx
 from config import FOLDER_DICT, JSON_FILE, SQL_FILE
+from synced_data_file_logger import load_synced_file_list
 
 from utils import make_activities_file
 
@@ -26,7 +27,7 @@ TIME_OUT = httpx.Timeout(240.0, connect=360.0)
 
 
 class Coros:
-    def __init__(self, account, password, is_only_running=False):
+    def __init__(self, account, password):
         self.account = account
         self.password = password
         self.headers = None
@@ -53,6 +54,7 @@ class Coros:
         data = {"account": self.account, "accountType": 2, "pwd": self.password}
         async with httpx.AsyncClient(timeout=TIME_OUT) as client:
             response = await client.post(url, json=data, headers=headers)
+            response.raise_for_status()
             resp_json = response.json()
             access_token = resp_json.get("data", {}).get("accessToken")
             if not access_token:
@@ -63,9 +65,7 @@ class Coros:
                 "accesstoken": access_token,
                 "cookie": f"CPL-coros-region=2; CPL-coros-token={access_token}",
             }
-            self.is_only_running = is_only_running
             self.req = httpx.AsyncClient(timeout=TIME_OUT, headers=self.headers)
-        await client.aclose()
 
     async def init(self):
         await self.login()
@@ -78,8 +78,17 @@ class Coros:
         while True:
             url = f"{COROS_URL_DICT.get('ACTIVITY_LIST')}?&modeList={mode_list_str}&pageNumber={page_number}&size=20"
             response = await self.req.get(url)
+            response.raise_for_status()
             data = response.json()
             activities = data.get("data", {}).get("dataList", None)
+            if (
+                activities is None
+                and page_number > 1
+                and "dataList" in data.get("data", {})
+            ):
+                break
+            if not isinstance(activities, list):
+                raise TypeError("Unexpected COROS activity list")
             if not activities:
                 break
             for activity in activities:
@@ -87,6 +96,9 @@ class Coros:
                 sport_type = activity["sportType"]
                 if label_id is None:
                     continue
+                label_id = str(label_id)
+                if not re.fullmatch(r"[0-9]+(?:_[A-Za-z0-9]+)?", label_id):
+                    raise ValueError("Unexpected COROS activity ID")
                 all_activities_ids_types.append([label_id, sport_type])
 
             page_number += 1
@@ -104,70 +116,57 @@ class Coros:
             f"{COROS_URL_DICT.get('DOWNLOAD_URL')}?labelId={label_id}&sportType={sport_type}"
             f"&fileType={COROS_TYPE_DICT[file_type]}"
         )
-        file_url = None
-        fname = ""
-        file_path = ""
-        try:
-            response = await self.req.post(download_url)
-            resp_json = response.json()
-            file_url = resp_json.get("data", {}).get("fileUrl")
-            if not file_url:
-                print(f"No file URL found for label_id {label_id}")
-                return None, None
-
-            fname = os.path.basename(file_url)
-            file_path = os.path.join(download_folder, fname)
-
-            async with self.req.stream("GET", file_url) as response:
-                response.raise_for_status()
-                async with aiofiles.open(file_path, "wb") as f:
-                    async for chunk in response.aiter_bytes():
-                        await f.write(chunk)
-            return label_id, fname
-        except httpx.HTTPStatusError as exc:
-            print(
-                f"Failed to download {file_url} with status code {response.status_code}: {exc}"
-            )
-        except Exception as exc:  # noqa: BLE001
-            print(f"Error occurred while downloading {file_url}: {exc}")
-        if file_path and os.path.exists(file_path):
-            print(f"Delete the corrupted fit file: {fname}")
-            os.remove(file_path)
-
-        return None, None
+        response = await self.req.post(download_url)
+        response.raise_for_status()
+        file_url = response.json().get("data", {}).get("fileUrl")
+        if not file_url or not file_url.startswith("https://"):
+            raise ValueError("Invalid COROS download metadata")
+        fname = f"{label_id}.{file_type}"
+        path = os.path.join(download_folder, fname)
+        # A signed storage URL must not receive COROS account headers/cookies.
+        async with httpx.AsyncClient(timeout=TIME_OUT) as client:
+            try:
+                async with client.stream("GET", file_url) as response:
+                    response.raise_for_status()
+                    async with aiofiles.open(path + ".part", "wb") as f:
+                        async for chunk in response.aiter_bytes():
+                            await f.write(chunk)
+                os.replace(path + ".part", path)
+            except httpx.HTTPError:
+                raise RuntimeError(f"Download failed for {label_id}") from None
+        return label_id, fname
 
 
-def get_downloaded_ids(folder):
-    return [i.split(".")[0] for i in os.listdir(folder) if not i.startswith(".")]
+def get_downloaded_ids(folder, file_type):
+    names = os.listdir(folder) + load_synced_file_list()
+    return {
+        name.split(".")[0].split("_")[0]
+        for name in names
+        if name.endswith("." + file_type)
+    }
 
 
 async def download_and_generate(account, password, only_run, file_type):
     folder = FOLDER_DICT[file_type]
-    downloaded_ids = get_downloaded_ids(folder)
+    downloaded = get_downloaded_ids(folder, file_type)
     coros = Coros(account, password)
     await coros.init()
-    activity_infos = await coros.fetch_activity_ids_types(only_run=only_run)
-    activity_ids = [i[0] for i in activity_infos]
-    activity_types = [i[1] for i in activity_infos]
-    activity_id_type_dict = dict(zip(activity_ids, activity_types))
-    print("activity_ids: ", len(activity_ids))
-    print("downloaded_ids: ", len(downloaded_ids))
-    to_generate_coros_ids = list(set(activity_ids) - set(downloaded_ids))
-    print("to_generate_activity_ids: ", len(to_generate_coros_ids))
-
-    start_time = time.time()
-    await gather_with_concurrency(
-        10,
-        [
-            coros.download_activity(
-                label_id, activity_id_type_dict[label_id], file_type
-            )
-            for label_id in to_generate_coros_ids
-        ],
-    )
-    print(f"Download finished. Elapsed {time.time()-start_time} seconds")
-    await coros.req.aclose()
+    try:
+        activities = dict(await coros.fetch_activity_ids_types(only_run=only_run))
+        pending = {key for key in activities if key.split("_")[0] not in downloaded}
+        print(f"Found {len(activities)} activities, downloading {len(pending)}")
+        downloads = await gather_with_concurrency(
+            5, [coros.download_activity(i, activities[i], file_type) for i in pending]
+        )
+    finally:
+        await coros.req.aclose()
     make_activities_file(SQL_FILE, folder, JSON_FILE, file_type, only_run=only_run)
+    imported = set(load_synced_file_list())
+    missing = [name for _, name in downloads if name and name not in imported]
+    if missing:
+        raise RuntimeError(
+            f"{len(missing)} new files failed to import. Check distance and FIT/GPX parsing."
+        )
 
 
 async def gather_with_concurrency(n, tasks):
@@ -199,12 +198,14 @@ if __name__ == "__main__":
         action="store_const",
         const="gpx",
         default="fit",
-        help="to download personal documents or ebook",
+        help="download GPX instead of FIT",
     )
     options = parser.parse_args()
 
-    account = options.account
-    password = options.password
+    account = options.account or os.getenv("COROS_ACCOUNT")
+    password = options.password or os.getenv("COROS_PASSWORD")
+    if not account or not password:
+        parser.error("Set COROS_ACCOUNT and COROS_PASSWORD")
     is_only_running = options.only_run
     file_type = options.download_file_type
     file_type = file_type if file_type in ["gpx", "fit"] else "fit"

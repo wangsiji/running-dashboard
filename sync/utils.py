@@ -1,13 +1,11 @@
 import json
 from datetime import datetime
+from pathlib import Path
 
 import pytz
-
-try:
-    pass
-except Exception:  # noqa: S110, BLE001
-    pass
-from generator import Generator
+from config import JSON_FILE
+from generator import Generator, merge_runs
+from synced_data_file_logger import save_synced_data_file_list
 
 
 def adjust_time(time, tz_name):
@@ -40,7 +38,7 @@ def to_date(ts):
         ts_fmts = ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M:%S.%f"]
         for ts_fmt in ts_fmts:
             try:
-                return datetime.strptime(ts, ts_fmt)  # noqa: DTZ007
+                return datetime.strptime(ts, ts_fmt)
             except ValueError:
                 pass
         raise ValueError(f"cannot parse timestamp {ts} into date")
@@ -57,9 +55,28 @@ def make_activities_file(
     generator = Generator(sql_file)
     # 只输出跑步：Generator.load() 会按 type == "Run" 过滤
     generator.only_run = only_run
-    generator.sync_from_data_dir(
-        data_dir, file_suffix=file_suffix, activity_title_dict=activity_title_dict
+    output = Path(json_file)
+    incremental = output.resolve() == Path(JSON_FILE).resolve() and output.exists()
+    previous = json.loads(output.read_text(encoding="utf8")) if incremental else []
+    try:
+        tracks = generator.sync_from_data_dir(
+            data_dir, file_suffix=file_suffix, activity_title_dict=activity_title_dict
+        )
+        rows = generator.load([t.run_id for t in tracks] if incremental else None)
+        if only_run:
+            previous = [a for a in previous if a["type"] == "Run"]
+        merged = merge_runs(previous, rows)
+        write_json(output, merged)
+        if output.resolve() == Path(JSON_FILE).resolve():
+            save_synced_data_file_list([name for t in tracks for name in t.file_names])
+    finally:
+        generator.session.close()
+
+
+def write_json(path, rows):
+    temp = path.with_suffix(".json.tmp")
+    temp.write_text(
+        json.dumps(rows, ensure_ascii=False, separators=(",", ":"), allow_nan=False),
+        encoding="utf8",
     )
-    activities_list = generator.load()
-    with open(json_file, "w") as f:
-        json.dump(activities_list, f)
+    temp.replace(path)
