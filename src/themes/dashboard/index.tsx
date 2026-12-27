@@ -1,7 +1,7 @@
 import './index.css';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { Activity } from '@/core/types';
-import { extractProvince, getActivityData } from '@/core/hooks/useActivities';
+import { getActivityData } from '@/core/hooks/useActivities';
 import { useTheme } from '@/core/theme';
 import { useLocale } from '@/core/hooks/useLocale';
 import { summarize } from '@/utils/summary';
@@ -49,18 +49,13 @@ function Dashboard() {
   const [date, setDate] = useState('');
   const [filterKey, setFilterKey] = useState(0);
   const [province, setProvince] = useState<string | null>(null);
+  const [filteredActivities, setFilteredActivities] = useState<
+    Activity[] | null
+  >(null);
   const [page, setPage] = useState<Page>(pageFromPath);
   const stats = useMemo(() => summarize(activities), [activities]);
   const latest = activities.at(-1);
-  const routes = useMemo(
-    () =>
-      province
-        ? activities.filter(
-            (a) => extractProvince(a.location_country) === province
-          )
-        : activities,
-    [province, activities]
-  );
+  const routes = filteredActivities ?? activities;
   function filterLog(day: string, region: string | null) {
     setDate(day);
     setFilterKey((k) => k + 1);
@@ -159,6 +154,7 @@ function Dashboard() {
                   onReset={() => filterLog('', null)}
                   activities={activities}
                   onSelectActivity={setDetail}
+                  onFilterChange={setFilteredActivities}
                 />
                 <ErrorBoundary compact title={t('routeMapFailed')}>
                   <RouteMap activities={routes} dark={dark} />

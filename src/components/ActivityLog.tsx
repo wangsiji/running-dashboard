@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Activity } from '../core/types';
 import {
   formatPace,
@@ -51,12 +51,14 @@ export function ActivityLog({
   province,
   onReset,
   onSelectActivity,
+  onFilterChange,
 }: {
   activities: Activity[];
   initial: string;
   province: string | null;
   onReset: () => void;
   onSelectActivity: (a: Activity) => void;
+  onFilterChange: (rows: Activity[]) => void;
 }) {
   const { t, locale } = useLocale();
   const zh = locale === 'zh';
@@ -65,28 +67,37 @@ export function ActivityLog({
   const [query, setQuery] = useState(initial);
   const [distance, setDistance] = useState(0);
   const [sort, setSort] = useState('date');
-  const rows = activities
-    .filter(
-      (a) =>
-        (!province || extractProvince(a.location_country) === province) &&
-        a.start_date_local.startsWith(year) &&
-        a.distance >= distance * 1000 &&
-        [a.start_date_local, a.location_country, a.name, place(a, zh)]
-          .join(' ')
-          .toLowerCase()
-          .includes(query.trim().toLowerCase())
-    )
-    .sort((a, b) =>
-      sort === 'date'
-        ? b.start_date_local.localeCompare(a.start_date_local)
-        : sort === 'distance'
-          ? b.distance - a.distance
-          : sort === 'pace'
-            ? b.average_speed - a.average_speed
-            : parseMovingTime(b.moving_time) - parseMovingTime(a.moving_time)
-    );
+  const rows = useMemo(
+    () =>
+      activities
+        .filter(
+          (a) =>
+            (!province || extractProvince(a.location_country) === province) &&
+            a.start_date_local.startsWith(year) &&
+            a.distance >= distance * 1000 &&
+            [a.start_date_local, a.location_country, a.name, place(a, zh)]
+              .join(' ')
+              .toLowerCase()
+              .includes(query.trim().toLowerCase())
+        )
+        .sort((a, b) =>
+          sort === 'date'
+            ? b.start_date_local.localeCompare(a.start_date_local)
+            : sort === 'distance'
+              ? b.distance - a.distance
+              : sort === 'pace'
+                ? b.average_speed - a.average_speed
+                : parseMovingTime(b.moving_time) -
+                  parseMovingTime(a.moving_time)
+        ),
+    [activities, province, year, distance, query, sort, zh]
+  );
+  useEffect(() => {
+    onFilterChange(rows);
+  }, [rows, onFilterChange]);
   const stats = summarize(rows);
   const total = Math.ceil(rows.length / PAGE_SIZE);
+  const currentPage = Math.min(page, Math.max(0, total - 1));
   function reset() {
     setQuery('');
     setDistance(0);
@@ -164,30 +175,32 @@ export function ActivityLog({
           <span key={k}>{t(k)}</span>
         ))}
       </div>
-      {rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((a) => (
-        <button
-          className="log-row"
-          key={a.run_id}
-          onClick={() => onSelectActivity(a)}
-        >
-          <time>
-            {a.start_date_local.slice(0, 10)}{' '}
-            <small>{a.start_date_local.slice(11, 16)}</small>
-          </time>
-          <span>{place(a, zh)}</span>
-          <b>
-            {(a.distance / 1000).toFixed(2)} <small>km</small>
-          </b>
-          <span>{clockTime(parseMovingTime(a.moving_time))}</span>
-          <span>
-            {formatPace(a.average_speed)} <small>/km</small>
-          </span>
-          <span>
-            {a.average_heartrate ? Math.round(a.average_heartrate) : '—'}{' '}
-            <small>bpm</small>
-          </span>
-        </button>
-      ))}
+      {rows
+        .slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE)
+        .map((a) => (
+          <button
+            className="log-row"
+            key={a.run_id}
+            onClick={() => onSelectActivity(a)}
+          >
+            <time>
+              {a.start_date_local.slice(0, 10)}{' '}
+              <small>{a.start_date_local.slice(11, 16)}</small>
+            </time>
+            <span>{place(a, zh)}</span>
+            <b>
+              {(a.distance / 1000).toFixed(2)} <small>km</small>
+            </b>
+            <span>{clockTime(parseMovingTime(a.moving_time))}</span>
+            <span>
+              {formatPace(a.average_speed)} <small>/km</small>
+            </span>
+            <span>
+              {a.average_heartrate ? Math.round(a.average_heartrate) : '—'}{' '}
+              <small>bpm</small>
+            </span>
+          </button>
+        ))}
       {!rows.length && (
         <p className="p-8 text-center">
           {zh ? '没有符合条件的记录' : 'No matching runs'}
@@ -195,13 +208,16 @@ export function ActivityLog({
       )}
       {total > 1 && (
         <div className="pagination">
-          <button onClick={() => setPage(page - 1)} disabled={!page}>
+          <button
+            onClick={() => setPage(currentPage - 1)}
+            disabled={!currentPage}
+          >
             {zh ? '上一页' : 'Previous'}
           </button>
-          {page + 1} / {total}
+          {currentPage + 1} / {total}
           <button
-            onClick={() => setPage(page + 1)}
-            disabled={page >= total - 1}
+            onClick={() => setPage(currentPage + 1)}
+            disabled={currentPage >= total - 1}
           >
             {zh ? '下一页' : 'Next'}
           </button>
