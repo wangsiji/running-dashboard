@@ -8,6 +8,7 @@ import {
 import { useLocale } from '../core/hooks/useLocale';
 import { clockTime, parseMovingTime } from '../utils/time';
 import { summarize } from '../utils/summary';
+import { dateRangeError, inDateRange } from '../utils/dateRange';
 import { place } from './ProfileCard';
 
 const PAGE_SIZE = 14;
@@ -64,6 +65,9 @@ export function ActivityLog({
   const zh = locale === 'zh';
   const [page, setPage] = useState(0);
   const [year, setYear] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const rangeError = dateRangeError(from, to);
   const [query, setQuery] = useState(initial);
   const [distance, setDistance] = useState(0);
   const [sort, setSort] = useState('date');
@@ -74,6 +78,7 @@ export function ActivityLog({
           (a) =>
             (!province || extractProvince(a.location_country) === province) &&
             a.start_date_local.startsWith(year) &&
+            inDateRange(a.start_date_local.slice(0, 10), from, to) &&
             a.distance >= distance * 1000 &&
             [a.start_date_local, a.location_country, a.name, place(a, zh)]
               .join(' ')
@@ -90,7 +95,7 @@ export function ActivityLog({
                 : parseMovingTime(b.moving_time) -
                   parseMovingTime(a.moving_time)
         ),
-    [activities, province, year, distance, query, sort, zh]
+    [activities, province, year, distance, query, sort, zh, from, to]
   );
   useEffect(() => {
     onFilterChange(rows);
@@ -102,6 +107,8 @@ export function ActivityLog({
     setQuery('');
     setDistance(0);
     setYear('');
+    setFrom('');
+    setTo('');
     setPage(0);
     onReset();
   }
@@ -163,10 +170,45 @@ export function ActivityLog({
           ))}
         </select>
       </div>
+      <div className="date-filters" onChange={() => setPage(0)}>
+        <label>
+          {zh ? '开始日期' : 'From date'}
+          <input
+            className="field"
+            type="date"
+            value={from}
+            max={to || undefined}
+            aria-invalid={!!rangeError}
+            onChange={(e) => setFrom(e.target.value)}
+          />
+        </label>
+        <label>
+          {zh ? '结束日期' : 'To date'}
+          <input
+            className="field"
+            type="date"
+            value={to}
+            min={from || undefined}
+            aria-invalid={!!rangeError}
+            onChange={(e) => setTo(e.target.value)}
+          />
+        </label>
+      </div>
+      {rangeError && (
+        <p className="date-error" role="alert">
+          {rangeError === 'reversed'
+            ? zh
+              ? '开始日期不能晚于结束日期'
+              : 'The start date must not be after the end date'
+            : zh
+              ? '请输入有效日期'
+              : 'Enter a valid date'}
+        </p>
+      )}
       <div className="result-count" aria-live="polite">
         {province} {rows.length} {zh ? '次' : 'runs'} ·{' '}
         {(stats.distance / 1000).toFixed(2)} km · {formatPace(stats.speed)} /km
-        {query || distance || year || province ? (
+        {query || distance || year || province || from || to ? (
           <button onClick={reset}>{zh ? '清除筛选' : 'Clear'}</button>
         ) : null}
       </div>

@@ -18,6 +18,9 @@ const { trend, consistency } = await server.ssrLoadModule(
 );
 const { parseMovingTime, clockTime } =
   await server.ssrLoadModule('/src/utils/time.ts');
+const { inDateRange, dateRangeError } = await server.ssrLoadModule(
+  '/src/utils/dateRange.ts'
+);
 const run = (date, seconds = 300, heart = 150, distance = 1000) => ({
   start_date_local: date + ' 12:00:00',
   moving_time: seconds,
@@ -96,4 +99,17 @@ test('Published archive contains unique ordered runs, without synthetic indoor r
         /^[\u4e00-\u9fff]{1,14}(市|省|自治区|自治州|特别行政区)$/
       );
   }
+});
+
+test('Date ranges include both endpoints and preserve recorded local calendar days', () => {
+  assert.equal(inDateRange('2024-02-29', '2024-02-01', '2024-02-29'), true);
+  assert.equal(inDateRange('2024-03-01', '2024-02-01', '2024-02-29'), false);
+  assert.equal(inDateRange('2024-02-01', '2024-02-01', ''), true);
+  assert.equal(inDateRange('2024-01-31', '2024-02-01', ''), false);
+  assert.equal(inDateRange('2024-02-29', '', '2024-02-29'), true);
+  assert.equal(inDateRange('2024-02-29', '', ''), true);
+  assert.equal(inDateRange('2025-02-29', '', ''), false);
+  assert.equal(dateRangeError('2025-03-01', '2025-02-28'), 'reversed');
+  assert.equal(dateRangeError('2025-02-29', ''), 'invalid');
+  assert.equal(inDateRange('2025-02-28', '2025-03-01', '2025-02-28'), false);
 });
