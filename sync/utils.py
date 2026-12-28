@@ -38,7 +38,8 @@ def to_date(ts):
         ts_fmts = ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M:%S.%f"]
         for ts_fmt in ts_fmts:
             try:
-                return datetime.strptime(ts, ts_fmt)
+                # Legacy inputs can omit a timezone; keep their local wall time.
+                return datetime.strptime(ts, ts_fmt)  # noqa: DTZ007
             except ValueError:
                 pass
         raise ValueError(f"cannot parse timestamp {ts} into date")
