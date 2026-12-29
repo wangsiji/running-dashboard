@@ -4,7 +4,7 @@ import asyncio
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 from coros import Coros, get_downloaded_ids
@@ -20,6 +20,8 @@ async def check_download(folder):
             )
         assert "accesstoken" not in request.headers
         assert "cookie" not in request.headers
+        if request.url.host == "storage.test":
+            return httpx.Response(302, headers={"location": "https://cdn.test/run.fit"})
         return httpx.Response(200, content=b"test-fit")
 
     factory = httpx.AsyncClient
@@ -40,6 +42,33 @@ async def check_download(folder):
     assert Path(folder, "123_abcd.fit").read_bytes() == b"test-fit"
     with patch("coros.load_synced_file_list", return_value=["456_efgh.fit"]):
         assert get_downloaded_ids(folder, "fit") == {"123", "456"}
+
+
+async def check_download_retry(folder):
+    attempts = 0
+
+    def handler(request):
+        nonlocal attempts
+        if request.url.host == "teamcnapi.coros.com":
+            return httpx.Response(
+                200, json={"data": {"fileUrl": "https://storage.test/run.fit"}}
+            )
+        assert "accesstoken" not in request.headers and "cookie" not in request.headers
+        attempts += 1
+        return httpx.Response(503 if attempts < 3 else 200, content=b"complete-fit")
+
+    factory = httpx.AsyncClient
+    transport = httpx.MockTransport(handler)
+    async with factory(transport=transport) as client:
+        coros = Coros("test", "test")
+        coros.req = client
+        with patch("coros.FOLDER_DICT", {"fit": folder}), patch(
+            "coros.httpx.AsyncClient",
+            side_effect=lambda **kw: factory(transport=transport, **kw),
+        ), patch("coros.asyncio.sleep", new_callable=AsyncMock):
+            await coros.download_activity("retry123", 100, "fit")
+    assert attempts == 3
+    assert Path(folder, "retry123.fit").read_bytes() == b"complete-fit"
 
 
 async def check_error():
@@ -96,6 +125,7 @@ async def check_pagination():
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         asyncio.run(check_download(folder))
+        asyncio.run(check_download_retry(folder))
     asyncio.run(check_error())
     asyncio.run(check_pagination())
     start = datetime(2025, 7, 1, 12, tzinfo=UTC)

@@ -136,15 +136,31 @@ class Coros:
         path = os.path.join(download_folder, fname)
         # A signed storage URL must not receive COROS account headers/cookies.
         async with httpx.AsyncClient(timeout=TIME_OUT) as client:
-            try:
-                async with client.stream("GET", file_url) as response:
-                    response.raise_for_status()
-                    async with aiofiles.open(path + ".part", "wb") as f:
-                        async for chunk in response.aiter_bytes():
-                            await f.write(chunk)
-                os.replace(path + ".part", path)
-            except httpx.HTTPError:
-                raise RuntimeError(f"Download failed for {label_id}") from None
+            for attempt in range(3):
+                try:
+                    async with client.stream(
+                        "GET", file_url, follow_redirects=True
+                    ) as response:
+                        response.raise_for_status()
+                        async with aiofiles.open(path + ".part", "wb") as f:
+                            async for chunk in response.aiter_bytes():
+                                await f.write(chunk)
+                    os.replace(path + ".part", path)
+                    break
+                except httpx.HTTPError as error:
+                    status = (
+                        error.response.status_code
+                        if isinstance(error, httpx.HTTPStatusError)
+                        else None
+                    )
+                    transient = status is None or status in {408, 429} or status >= 500
+                    if transient and attempt < 2:
+                        await asyncio.sleep(2**attempt)
+                        continue
+                    detail = f"HTTP {status}" if status else type(error).__name__
+                    raise RuntimeError(
+                        f"Download failed for {label_id} ({detail})"
+                    ) from None
         return label_id, fname
 
 
