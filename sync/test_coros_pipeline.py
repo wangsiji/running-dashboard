@@ -56,10 +56,48 @@ async def check_error():
             raise AssertionError("API failure accepted as an empty history")
 
 
+async def check_pagination():
+    async def query(pages):
+        requested = []
+
+        def handler(request):
+            number = int(request.url.params["pageNumber"])
+            requested.append(number)
+            return httpx.Response(200, json=pages[number - 1])
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            coros = Coros("test", "test")
+            coros.req = client
+            rows = await coros.fetch_activity_ids_types(True)
+        return rows, requested
+
+    first = {
+        "result": "0000",
+        "data": {"dataList": [{"labelId": "123", "sportType": 100}]},
+    }
+    for end in ({"data": {}}, {"data": {"dataList": None}}, {"data": {"dataList": []}}):
+        rows, requested = await query([first, end])
+        assert rows == [["123", 100]] and requested == [1, 2]
+    assert (await query([{"data": {"dataList": []}}]))[0] == []
+    for pages, error in (
+        ([{"data": {}}], TypeError),
+        ([first, {"result": "401", "data": {}}], RuntimeError),
+        ([{"result": "500", "data": {"dataList": []}}], RuntimeError),
+        ([{"data": None}], TypeError),
+    ):
+        try:
+            await query(pages)
+        except error:
+            pass
+        else:
+            raise AssertionError("Malformed response accepted as empty history")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         asyncio.run(check_download(folder))
     asyncio.run(check_error())
+    asyncio.run(check_pagination())
     start = datetime(2025, 7, 1, 12, tzinfo=UTC)
     end = datetime(2025, 7, 1, 13, tzinfo=UTC)
     with patch("tracks.utils.tf", None), patch(

@@ -80,15 +80,26 @@ class Coros:
             response = await self.req.get(url)
             response.raise_for_status()
             data = response.json()
-            activities = data.get("data", {}).get("dataList", None)
-            if (
-                activities is None
-                and page_number > 1
-                and "dataList" in data.get("data", {})
-            ):
+            result = data.get("result", data.get("code"))
+            if result is not None and str(result) not in {"0", "0000", "200"}:
+                raise RuntimeError(f"COROS activity query failed (code={result})")
+            page = data.get("data")
+            if not isinstance(page, dict):
+                raise TypeError(
+                    f"Unexpected COROS activity page (page={page_number}, "
+                    f"data_type={type(page).__name__})"
+                )
+            activities = page.get("dataList")
+            # The last page can omit dataList instead of returning an empty list.
+            # API errors and malformed first pages must still fail visibly.
+            if activities is None and page_number > 1:
                 break
             if not isinstance(activities, list):
-                raise TypeError("Unexpected COROS activity list")
+                raise TypeError(
+                    f"Unexpected COROS activity list (page={page_number}, "
+                    f"data_keys={','.join(sorted(page))}, "
+                    f"list_type={type(activities).__name__})"
+                )
             if not activities:
                 break
             for activity in activities:

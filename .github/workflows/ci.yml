@@ -48,9 +48,7 @@ jobs:
         run: black . --diff --color && black . --check
 
       - name: Lint with Ruff
-        run: |
-          pip install ruff
-          ruff check .
+        run: ruff check .
 
   node:
     runs-on: ubuntu-latest
